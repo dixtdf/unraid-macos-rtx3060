@@ -21,7 +21,7 @@
 
 - 主机目录 `/mnt/disk1/vm/backups/macOS-26.7.1-RTX3060-TRIAL-pre266-20261101/`，完成标记 `COMPLETE.private.txt`。
 - qcow2（虚拟 240 GiB / 实际 189 GiB）XFS reflink 复制，并做**源与克隆的全量 SHA-256 对比**：两侧均为 `ef5e383e83bdaebc583411a28af500885e73124bd9fcc81f469c28d9c10ac137`，一致；补上此前 final26 检查点缺全量摘要的短板。
-- 同备：EFI raw、`UEFI-VARS.private.fd`、libvirt NVRAM fd（VM UUID `235d32a8-8b53-4009-8f0b-aeacc7f8b1f3`）、两份域 XML、qemu-img check 输出、reflink inode 独立性核验。
+- 同备：EFI raw、`UEFI-VARS.private.fd`、libvirt NVRAM fd（VM UUID `<已脱敏>`）、两份域 XML、qemu-img check 输出、reflink inode 独立性核验。
 - 第一次尝试在 NVRAM 一步以 `Invalid cross-device link` 失败（`/etc/libvirt` 位于根文件系统，不能跨设备 reflink）：删除半成品目录、对该文件改用普通 `cp -a` 后**整体重跑**，没有混用部分状态。
 - VM 停机约 28 分钟。备份完成后启动正常：当时四项驱动仍为 2.5.3，RemoteHost 自启，控制台用户 mac。
 

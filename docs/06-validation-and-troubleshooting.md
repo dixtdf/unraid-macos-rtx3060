@@ -58,6 +58,7 @@ GlideBeam 生产路径单独通过：实际 NVENC H.264，1920×1080 可见高�
 | PCI 识别但显卡没有加速 | boot-args、SIP 数据、IONDRVSupport、kext / KC、Metal 注册 | 按驱动章节逐项验证，不仅看 PCI 名称 |
 | 启动慢、分配失败 | 宿主机 BAR1、MMIO、GPU 是否已被占用 | 实测 8GiB BAR1 有效；调整必须发生在 VM 启动前 |
 | Unraid VNC 黑屏 | 显卡是否已接管 | 改用客户机 VNC；确认物理显示器与输出 |
+| PiKVM 只在 macOS 接管显卡后有画面 | 采集端 HDMI 信号、VFIO PCI ROM 签名、显卡的 UEFI ROM | [第 21 章](21-pikvm-boot-display.md)记录从同一张卡提取 ROM 后的实测 |
 | 客户机 VNC 不通 | IP、5900 listener、共享授权、DSM / 地址格式 | 先网络后认证；不要同时改驱动与远控客户端 |
 | 关机后 QEMU 不退出 | AppleSMC IOService 数量、panic 日志 | 保留 QEMU SMC，加入 `-vsmccomp`，重新验证 |
 | CPU 显示 Unknown / 16 核 | ES 型号、sysctl 实际核数、QEMU APIC 信息 | 实际 10 / 20；目前名称未修复，无需加入失败的伪装 |
