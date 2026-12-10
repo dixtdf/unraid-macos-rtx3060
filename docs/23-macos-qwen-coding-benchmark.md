@@ -1,0 +1,31 @@
+# macOS 虚拟机本地编程模型对照
+
+2026-12-11，在 Intel macOS 26.7.1 来宾、32 GiB 内存和直通 RTX 3060 12 GB 上实测。所有推理使用现有 llama.cpp b13132 的 NVK Vulkan 构建。此次优先选 **Qwen4-35B-A3B GSQ-RCO IQ2_S** 做日常编程，保留原 Q4_K_M 启动器做对照。
+
+## 本机实测
+
+| 模型 | CPU 专家层 | 全部断言通过的题目 | 通过断言 | 预填充 tok/s | 生成 tok/s | 请求耗时中位数 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Qwen4 Q4_K_M | 22 | 5/7 | 32/35 | 13.77 | 12.40 | 18.38 秒 |
+| Qwen4 GSQ-RCO IQ2_S | 8 | 6/7 | 33/35 | 37.29 | 20.82 | 17.26 秒 |
+| Qwen4 GSQ-RCO IQ3_XXS | 10 | 5/7 | 30/35 | 40.99 | 20.02 | 17.10 秒 |
+| Qwen3.8-27B UD-IQ3_XXS | 0，稠密模型 | 5/7 | 27/35 | 29.10 | 9.06 | 31.51 秒 |
+
+七道题覆盖区间合并、分片、补丁操作、退避、事件去重、安装回滚和依赖检查。先用七份参考实现验证 35 项断言，再让各模型用同一提示词和输出预算独立作答。任务正确需要该题的全部断言通过。预填充和生成速度均以总 token 数除以该阶段总耗时，请求耗时包含预填充与生成。推理为单路，四组均完成七个请求，测试期间各自前后的交换区使用量相同。
+
+IQ2_S 独立解出 Q4_K_M 没完全通过的区间合并和去重，安装回滚只过 2/4，Q4_K_M 在该题全过。IQ3_XXS 的区间合并触及 512 token 上限，回滚题没通过。Qwen3.8-27B 的退避题在 512 token 时尚未完成。最初评分器误拦了合法的 `set.add` 和 `list.reverse`，放行这两个方法后，对全部原始答案按同一规则重评，表内采用重评结果。
+
+另用 IQ2_S 配置 8192 上下文，送入 1714 个提示 tokens 并连续生成 192 tokens。预填充为 89.06 tok/s，生成为 19.48 tok/s，输入无截断。该次只检查较长输入的吞吐与运行情况。七题的准确率仍限于小样本，尚未覆盖大型仓库和多轮工具调用。
+
+## 复测配置与模型来源
+
+统一参数为 `--device Vulkan0 -ngl all -fit off --no-repack --load-mode mmap -t 6 -tb 6 -c 2048 -b 128 -ub 32 -fa auto -np 1`。逐模型设 `--n-cpu-moe` 为表内数值，未启用 MTP 或 DFlash2。温度 0，种子 1234，上限 512 tokens，关闭 thinking，逐题提交且不复用提示缓存。Q4_K_M 使用原模型盘的三分片。两个 GSQ-RCO 使用同一 Q8_0 n-gram 词表，各自以正确的第二分片文件名链接到词表。Mac 下载优先用 ModelScope，下载后对照固定 Hugging Face 版本的 SHA-256。评分器、启动参数和原始 JSONL 保存在来宾的 `~/.local/share/qwen4-gsq-bench/`。
+
+- [Qwen4 GSQ-RCO 固定版本与分片](https://huggingface.co/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/tree/5ad37d0645bfce69cab202c1077fad1243e25bed) · [ModelScope 镜像](https://www.modelscope.cn/models/ISTA-DASLab/Qwen4-35B-A3B-GSQ-RCO-GGUF/files)
+- [Qwen3.8-27B 量化固定版本](https://huggingface.co/unsloth/Qwen3.8-27B-GGUF/tree/4af51b3542f775b0a8e4b310bfb3f17e01c306c9)
+
+在本机运行 `bash ~/.local/share/qwen4-gsq-bench/run.sh IQ2_S` 可复跑这一组。原 `~/.local/bin/qwen4-3060` 仍指向 Q4_K_M，直接调用即可复用原配置。正式比较采用服务端收到的 token 计时，与此前 CLI 的单条测速口径不同。
+
+## Qwen3.8 的上游成绩
+
+Qwen 官方对照图中，Qwen4-35B-A3B 的 DeepSWE 1.1 为 61.8，Qwen3.8-Flash-Next 为 58.7，Qwen3.8-27B 为 42.2。Flash-Next 在 FrontierCode-AA 2.0 得 27.1，Qwen4 为 16.1。Flash-Next 是 125B MoE，另外还有 51B n-gram 嵌入与 4B MTP，公开 GSQ-RCO 的 IQ2_XS 文件合计约 68 GB。本机只测试了 27B 量化。 [Qwen4 官方对照图](https://qianwen-res.oss-cn-beijing.aliyuncs.com/qwen4-35ba3b/score.png) · [Flash-Next 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [公开量化大小](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF)

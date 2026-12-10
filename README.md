@@ -80,6 +80,8 @@
 
 准备跨版本升级到 macOS 26 时，先读[第 14 章](docs/14-macos26-preparation.md)，实际执行与当前结果读[第 15 章](docs/15-macos26-upgrade.md)。旧 Apple ID 修补与 RestrictEvents 有相互作用，Darwin 25 驱动 / AuxKC 和 NVENC 必须在新系统重新验收，不能把 15 的 EFI 或驱动结果直接外推。
 
+使用 RTX 3060 在 macOS 来宾跑编程模型时，见[本机 Qwen 速度和代码正确性对照](docs/23-macos-qwen-coding-benchmark.md)。
+
 总体流程：
 
 ```mermaid
