@@ -32,7 +32,7 @@
 
 第二轮通过后，保留这轮的 ROM、EFI 副本和 NVRAM 副本作为持久定义。原 EFI、NVRAM 与原 XML 成对保留。Qwen4 模型盘在当前运行实例以只读 USB 重新挂载。没有虚拟显卡、宿主重启或显卡固件刷写。
 
-回滚时先正常停止来宾，确认进入 `shut off`，用 `virsh define` 加载本次保存的原 XML，再启动。原 XML 同时恢复原 EFI 和 NVRAM 文件路径，撤回外置 ROM。恢复后可按需重新挂载只读模型盘。本文只验证苹果进度条到桌面的可见性，OpenCore 选择菜单、休眠唤醒与长时间远控未单独验收。
+回滚时先正常停止来宾，确认进入 `shut off`，用 `virsh define` 加载本次保存的原 XML，再启动。原 XML 同时恢复原 EFI 和 NVRAM 文件路径，撤回外置 ROM。恢复后可按需重新挂载只读模型盘。
 
 ## 复测首帧与连续连接
 
@@ -51,4 +51,9 @@ C792 桥接在 18:07:17 报告 HDMI 已恢复。250 秒内同一个 WebRTC 接�
 
 日常的 2 秒选盘配置也做了一次冷启动对照。QEMU 于 18:11:34 就绪，C792 桥接在 18:11:35 恢复 HDMI，18:11:39 的第一张 WebRTC 恢复帧同样是带 Unraid 标志的 OVMF 启动画面。延长菜单等待时间有助于看清 OpenCore 选盘内容。2 秒配置的 WebRTC 会话在 200 秒内解码 5,985 帧，最大帧到达间隔 140 毫秒，期间跨过关机掉信号及 macOS 接管时的短暂掉信号。
 
-One-KVM 的 [C792 可选桥接组件](https://github.com/dixtdf/One-KVM/tree/2151339/contrib/c792) 提供固定 1080p30 NV12 帧源，物理输入不可用时继续输出占位，恢复时只重开采集端。WebRTC 和 RustDesk 订阅同一个编码管线。本轮验收覆盖 WebRTC 客户端，尚未用已认证的 RustDesk 客户端验证重连行为。
+One-KVM 的 C792 桥接提供固定 1080p30 NV12 帧源，物理输入不可用时继续输出占位，恢复时只重开采集端。WebRTC 和 RustDesk 订阅同一个编码管线。本轮验收覆盖 WebRTC 客户端，尚未用已认证的 RustDesk 客户端验证重连行为。
+
+## 重装时恢复
+
+- **树莓派或 PiKVM 重装。** 启用 C792／TC358743 CSI overlay，确认系统能看到 `unicam-image`，并安装与当前 Pi 内核匹配的 v4l2loopback。安装 One-KVM 主程序及独立的 C792 ARM64 DEB，启用 `one-kvm-c792-continuity.service`，选择 `/dev/video42` 和 NV12。需要沿用 RustDesk 身份、原视频设置或自定义 EDID 时，从私有备份恢复。参见 [C792 1.0 安装包](https://github.com/dixtdf/One-KVM/releases/tag/c792-bridge-v1.0)。
+- **Unraid 或 macOS 来宾重装。** 从私有备份恢复这张 RTX 3060 的 GOP ROM、VM XML、OpenCore EFI 与 OVMF NVRAM，核对 XML 的 ROM 路径和显卡 PCI 地址。GOP ROM 让固件阶段能输出 HDMI，C792 包让已有远程会话在信号切换期间继续收到帧。两处分别恢复。
