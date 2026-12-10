@@ -29,3 +29,17 @@ IQ2_S 独立解出 Q4_K_M 没完全通过的区间合并和去重，安装回滚
 ## Qwen3.8 的上游成绩
 
 Qwen 官方对照图中，Qwen4-35B-A3B 的 DeepSWE 1.1 为 61.8，Qwen3.8-Flash-Next 为 58.7，Qwen3.8-27B 为 42.2。Flash-Next 在 FrontierCode-AA 2.0 得 27.1，Qwen4 为 16.1。Flash-Next 是 125B MoE，另外还有 51B n-gram 嵌入与 4B MTP，公开 GSQ-RCO 的 IQ2_XS 文件合计约 68 GB。本机只测试了 27B 量化。 [Qwen4 官方对照图](https://qianwen-res.oss-cn-beijing.aliyuncs.com/qwen4-35ba3b/score.png) · [Flash-Next 模型卡](https://huggingface.co/Qwen/Qwen3.8-Flash-Next) · [公开量化大小](https://huggingface.co/ISTA-DASLab/Qwen3.8-Flash-Next-GSQ-RCO-GGUF)
+
+## IQ2_S 推测解码复测
+
+使用本章前三道编程题测试内置 MTP，生成速度仍按三个请求的总 token 数和总解码时间计算。
+
+| 配置 | 生成 tok/s | 断言通过 |
+| --- | ---: | ---: |
+| 8 层 CPU 专家，普通解码 | 20.64 | 15/15 |
+| 4 层 CPU 专家，普通解码 | 24.79 | 15/15 |
+| 4 层 CPU 专家，MTP 深度 4 | 37.01 | 15/15 |
+
+MTP 接受 548/736 个草稿 token，三道题的生成速度分别为 33.33、43.92 和 50.31 tok/s。三题中两题的输出文本和普通解码有差异，断言结果相同。独立的 `llama-bench tg128` 测试中，8、4、0 层 CPU 专家分别为 21.55、22.26 和 22.33 tok/s，每组两次。全部专家放 GPU 的短基准相对 4 层配置仅增加约 0.3%。
+
+加速设置使用 `--n-cpu-moe 4 --spec-type draft-mtp --spec-draft-n-max 4`，由当前 GGUF 内置的 MTP 层生成草稿。原启动器可用于回退。MTP 结果限于当前 Vulkan 构建和三道题。 [Strata CUDA 对照](https://github.com/Niko1221/Strata/releases/tag/v0.2.29)
