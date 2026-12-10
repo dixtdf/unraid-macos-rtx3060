@@ -43,3 +43,19 @@ Qwen 官方对照图中，Qwen4-35B-A3B 的 DeepSWE 1.1 为 61.8，Qwen3.8-Flash
 MTP 接受 548/736 个草稿 token，三道题的生成速度分别为 33.33、43.92 和 50.31 tok/s。三题中两题的输出文本和普通解码有差异，断言结果相同。独立的 `llama-bench tg128` 测试中，8、4、0 层 CPU 专家分别为 21.55、22.26 和 22.33 tok/s，每组两次。全部专家放 GPU 的短基准相对 4 层配置仅增加约 0.3%。
 
 加速设置使用 `--n-cpu-moe 4 --spec-type draft-mtp --spec-draft-n-max 4`，由当前 GGUF 内置的 MTP 层生成草稿。原启动器可用于回退。MTP 结果限于当前 Vulkan 构建和三道题。 [Strata CUDA 对照](https://github.com/Niko1221/Strata/releases/tag/v0.2.29)
+
+## Intel macOS RustingStrata 调优
+
+在同一 macOS 来宾、NullMoth 3.4.1 和 RTX 3060 上，使用本机移植的 RustingStrata 1.8.2、同一 IQ2_S 主权重和 Q8_0 词表复测前三道题。全部成功组采用单路、温度 0、相同提示词和 512 token 输出上限。生成速度按三题总生成 tokens 除以生成耗时计算，请求时间从客户端统计，模型加载排除在外。
+
+| 配置 | 生成 tok/s | 三题总耗时 | 断言 |
+| --- | ---: | ---: | ---: |
+| 原 RustingStrata MTP 4 | 45.62 | 23.11 秒 | 15/15 |
+| MTP 4 加专家预取，三次 | 57.63 / 57.84 / 58.15 | 21.99 / 21.04 / 21.41 秒 | 各 15/15 |
+| 同配置复用上一轮专家分布 | 57.19 | 16.43 秒 | 15/15 |
+| MTP 4、256 分块、320 MiB 余量、专家预取 | 55.01 | 17.14 秒 | 15/15 |
+| MTP 6 / MTP 8 | 39.73 / 40.76 | 21.89 / 21.20 秒 | 各 15/15 |
+
+复跑最快配置设 `STRATA_MOE_PREFETCH=1 STRATA_VK_NO_COOP=1 STRATA_VK_NO_TQ=1`，使用 `--mtp 4 --ctx 2048 --chunk 128 --threads 6 --kv f16 --parallel 1 --vram-margin 512`。最好一轮的三题生成速度为 52.95、76.43 和 61.54 tok/s。条件渲染保持开启。FP16 协作矩阵试跑在预热触发 GPU 设备丢失，排除该配置。独立传输队列的一次成功试跑为 56.51 tok/s。这里的 15/15 只覆盖原来的区间合并、分片和补丁操作。
+
+构建源为 `441c65b1843118e764216cf3af4af5eb82ee3f31`，本地补丁接受驱动保证的固定 32 宽度 subgroup。脚本和 JSONL 原始结果保存在 Mac 的 `~/.local/share/rustingstrata-macos/`，不改原启动配置。 [RustingStrata 1.8.2](https://github.com/RustingStudio/RustingStrata/tree/v1.8.2)
