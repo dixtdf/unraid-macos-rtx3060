@@ -59,3 +59,20 @@ MTP 接受 548/736 个草稿 token，三道题的生成速度分别为 33.33、4
 复跑最快配置设 `STRATA_MOE_PREFETCH=1 STRATA_VK_NO_COOP=1 STRATA_VK_NO_TQ=1`，使用 `--mtp 4 --ctx 2048 --chunk 128 --threads 6 --kv f16 --parallel 1 --vram-margin 512`。最好一轮的三题生成速度为 52.95、76.43 和 61.54 tok/s。条件渲染保持开启。FP16 协作矩阵试跑在预热触发 GPU 设备丢失，排除该配置。独立传输队列的一次成功试跑为 56.51 tok/s。这里的 15/15 只覆盖原来的区间合并、分片和补丁操作。
 
 构建源为 `441c65b1843118e764216cf3af4af5eb82ee3f31`，本地补丁接受驱动保证的固定 32 宽度 subgroup。脚本和 JSONL 原始结果保存在 Mac 的 `~/.local/share/rustingstrata-macos/`，不改原启动配置。 [RustingStrata 1.8.2](https://github.com/RustingStudio/RustingStrata/tree/v1.8.2)
+
+## 同一张 RTX 3060 的 Linux Docker 对照
+
+临时把 RTX 3060 交给 Unraid，使用已经安装的 NVIDIA 580.196.07 驱动运行 Strata 0.2.29 CUDA 13（推理引擎 0.1.77）。使用同一 IQ2_S 主权重和 Q8_0 词表，打开 MTP，设置 2048 上下文和单路并发，沿用同一组三道题、温度和输出上限。容器镜像使用 amd64 摘要 `sha256:a6a07436053436eda13ee8b6905b149ba6e466eb68a8a3180ee4f3238198cb8e`。 [Strata 0.2.29](https://github.com/Niko1221/Strata/releases/tag/v0.2.29)
+
+| 题目 | 生成 token | 解码耗时 | 生成 tok/s | 断言通过 |
+| --- | ---: | ---: | ---: | ---: |
+| 区间合并 | 451 | 3.518 秒 | 128.2 | 5/5 |
+| 分片 | 146 | 0.925 秒 | 157.9 | 6/6 |
+| 补丁操作 | 345 | 2.753 秒 | 125.3 | 4/4 |
+| 合计 | 942 | 7.196 秒 | 130.91 | 15/15 |
+
+三题累计处理 330 个输入 token，预填充为 403.42 tok/s，未命中提示缓存。生成速度约为 Mac 最快复测轮的 2.25 倍。Linux 数据来自一次测试，输出长度和提示缓存命中与 Mac 不同，速度差也包含两套推理引擎和后端的影响。测试结束后移除临时容器，将显卡重新绑定 `vfio-pci`，启动 Mac 并核实了 SSH、NullMoth 3.4.1 和只读模型盘。
+
+## Mac 与 Unraid 网络测速
+
+macOS 来宾的 VMXNET3 网卡报告 1000baseT 全双工。用宿主机和来宾之间的 TCP 连接从内存发送 256 MiB，来宾到宿主机为 4113.3 Mbit/s，宿主机到来宾为 496.6 Mbit/s。这条连接在宿主机内部转发，可以超过物理网口协商速率。之前经过 Windows 中转的双段 SSH 文件传输约为 13–14 MB/s。直测确认来宾链路可突破 100 Mbit/s，尚未定位中转路径上的具体瓶颈。
