@@ -91,6 +91,32 @@ MTP 接受 548/736 个草稿 token，三道题的生成速度分别为 33.33、4
 
 单题列单位为 tok/s。三题速度以总生成 token 除以总解码时长。基线和 `--mmap-experts` 均错在区间合并的同一项断言，近 250K 输入均被 KV 池拒绝（HTTP 500）。`--kv-resident 20480` 让较早的 KV 单元留在显存，其余放入主机内存。该配置在冷缓存下处理同样的 249,995 个输入 token，预填充为 1,747.3 tok/s，生成 256 token，速度为 39.1 tok/s，端到端耗时 149.7 秒，正确找回开头校验码。Strata 同一请求的生成速度为 73.7 tok/s。两套引擎使用不同量化权重，比较的是整套部署配置。
 
+### Strata DFlash2
+
+在同一台 Unraid 的 RTX 3060 12 GB 上，以独立 Docker 容器复测 Strata 0.2.29、CUDA 引擎 0.1.77。保留 GSQ-RCO IQ2_S、262,144 上下文、int8 KV、显存驻留 16,384 个 KV 位置和单路。草稿模型换成 RadixArk DFlash2，启用 Q4_0 权重和 Q4_0 selector，设请求草稿窗口为 6、置信阈值为 0.35、取样点为 block-input。加载同一模型的草稿词表，禁用 MTP 回退。引擎日志确认 DFlash2 已启用且未加载 MTP。 [Strata 版本说明](https://github.com/Niko1221/Strata/releases/tag/v0.2.29) · [DFlash2 权重版本](https://huggingface.co/RadixArk/Qwen4-35B-A3B-Dflash2/tree/e2d573467f835d61d460885e34eb2b0fdd52f187)
+
+| 配置 | 区间合并 | 分片 | 补丁操作 | 三题生成 | 断言 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| MTP | 128.2 | 157.9 | 125.3 | 130.91 tok/s | 15/15 |
+| DFlash2 | 113.9 | 147.7 | 122.2 | 121.15 tok/s | 15/15 |
+
+三题均无提示缓存，速度为总生成 token 除以总解码时长。表中的 MTP 分数取自保留逐题计时的一轮，与前面记录的 126.93 tok/s 来自不同轮。DFlash2 的短题生成速度比表内 MTP 低 7.5%。接近 256K 的同一冷缓存请求处理了 249,995 个输入 token，两个配置均生成 256 token，并找回开头的校验码。DFlash2 在第三行写出校验码，未遵循将校验码单独写在首行的指令。
+
+| 配置 | 长输入预填充 | 长输入生成 | 端到端耗时 |
+| --- | ---: | ---: | ---: |
+| MTP | 1,674.3 tok/s | 73.7 tok/s | 153.0 秒 |
+| DFlash2 | 1,662.1 tok/s | 38.3 tok/s | 157.3 秒 |
+
+DFlash2 的草稿 token 接受率在三道短题合计为 78.2%，在长输入为 65.3%。长输入的解码速度比 MTP 低约 48%，整条请求耗时相差约 4.3 秒，因为近 250K 的预填充占用约 150 秒。以上正确性数据覆盖三道题及一条长输入的校验码召回。
+
+### Betelgeuse 0.10.0
+
+使用官方 Linux x86_64 CUDA 13（SM86）发布包和 Sagittarius-A MXFP4 草稿，先以同一份 GSQ-RCO IQ2_S 测试 262,144 上下文、BasinKV NVFP4。补上上游配置的 `--n-cpu-moe 25` 后，主模型和专家缓存可装入，初始化仍失败，报 `BEL_QSA_HOST_MIB requires a CUDA backend with tiled QSA support`。检查发布包的 CUDA 库确认其后端能力检查直接拒绝 I32 selector。v0.10.0 的 CUDA 源码仅在启用 CUB 且 `CUB_VERSION == 300304` 时编入该 selector。因此该发布包的 BasinKV 测试未产生有效请求。 [Betelgeuse 版本说明](https://github.com/Betelgeuse-AI/Betelgeuse/releases/tag/v0.10.0) · [CUDA selector 源码](https://github.com/Betelgeuse-AI/Betelgeuse/blob/v0.10.0/ggml/src/ggml-cuda/lightning-indexer.cu)
+
+常规 Q4_0 KV 路径可以在同一发布包上运行。保留 262,144 上下文、IQ2_S、单路、25 层专家由 CPU 承担，并使用 Sagittarius-A 和批量校验。三题无缓存解码分别为 59.14、105.41、125.00 tok/s，合计 71.89 tok/s，15/15 项断言通过。同一份长输入仍是 249,995 个输入 token 和 256 个输出 token。预填充为 1,458.5 tok/s，生成为 17.45 tok/s，耗时 186.4 秒。回答在第一行写出校验码。
+
+为验证 BasinKV，使用 Betelgeuse 提交 `c4a4d2fb0e77171046e83e90717ae90d179ae30a` 与 CCCL 3.3.4（提交 `413d2efd811ebb2ca0333a281d04a2de838ecad6`），在 CUDA 13.0.2 下只重编 SM86 的 `libggml-cuda`。输出库的 SHA-256 为 `3b430b99e4c7ba817fbb65989178cbb0b7b9359b7baae74b76ffe87a2fcf5105`。独立测试容器使用该库，宿主 NVIDIA 驱动和生产容器配置沿用原设置。日志确认 BasinKV 的 NVFP4 缓存启用并在主机内存保留 1,440 MiB 历史数据。短题三项分别为 67.22、87.64、58.50 tok/s，合计 67.65 tok/s，15/15 项断言通过。长输入处理 249,995 token 并生成 256 token，预填充为 877.8 tok/s，生成为 24.50 tok/s，耗时 295.5 秒。输出重复数字 `3`，未找回校验码。这与上游记录的 GSQ-RCO 在 BasinKV LONG 路径超过 32K 后可能退化一致。现有 `qwen4` 网关沿用 Strata MTP。 [Betelgeuse 模型兼容说明](https://github.com/Betelgeuse-AI/Betelgeuse/blob/v0.10.0/docs/models.md)
+
 ## Mac 与 Unraid 网络测速
 
 macOS 来宾的 VMXNET3 网卡报告 1000baseT 全双工。用宿主机和来宾之间的 TCP 连接从内存发送 256 MiB，来宾到宿主机为 4113.3 Mbit/s，宿主机到来宾为 496.6 Mbit/s。这条连接在宿主机内部转发，可以超过物理网口协商速率。之前经过 Windows 中转的双段 SSH 文件传输约为 13–14 MB/s。直测确认来宾链路可突破 100 Mbit/s，尚未定位中转路径上的具体瓶颈。
